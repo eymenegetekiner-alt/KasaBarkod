@@ -30,6 +30,12 @@ except ImportError as e:
 
 from urun_bul import urun_bul
 
+try:  # barkodun altindaki rakamlari okumak icin (Python 3.12 gerekir)
+    from rapidocr_onnxruntime import RapidOCR
+    OCR_VAR = True
+except Exception:
+    OCR_VAR = False
+
 # ----------------------------------------------------------------- ayarlar
 if getattr(sys, "frozen", False):
     KLASOR = os.path.dirname(sys.executable)
@@ -170,6 +176,87 @@ def barkod_coz(kare):
     return []
 
 
+
+# ----------------------------------------------------------------- rakam okuma (OCR)
+def ean_gecerli(kod):
+    """EAN-13 / EAN-8 / UPC-A kontrol hanesi dogru mu?"""
+    if not kod.isdigit():
+        return False
+    d = [int(c) for c in kod]
+    if len(kod) == 13:
+        t = sum(x * (3 if i % 2 else 1) for i, x in enumerate(d[:12]))
+    elif len(kod) in (8, 12):
+        t = sum(x * (1 if i % 2 else 3) for i, x in enumerate(d[:-1]))
+    else:
+        return False
+    return (10 - t % 10) % 10 == d[-1]
+
+
+def rakamlardan_barkod(sonuclar):
+    """OCR sonuclarindan gecerli barkod numaralarini bul."""
+    kutular = []
+    for kutu, metin, guven in sonuclar or []:
+        rakam = "".join(ch for ch in metin if ch.isdigit())
+        if not rakam:
+            continue
+        ys = [p[1] for p in kutu]
+        xs = [p[0] for p in kutu]
+        kutular.append((sum(ys) / 4, max(ys) - min(ys), min(xs), rakam))
+    adaylar = [k[3] for k in kutular]
+    # ayni satirdaki parcalari birlestir (8 690123 792047 gibi)
+    kutular.sort(key=lambda k: (round(k[0] / max(k[1], 1)), k[2]))
+    for i, a in enumerate(kutular):
+        satir = [b for b in kutular if abs(b[0] - a[0]) < max(a[1], 8) * 0.7]
+        satir.sort(key=lambda k: k[2])
+        adaylar.append("".join(b[3] for b in satir))
+    bulunan = []
+    for metin in adaylar:
+        for uzunluk in (13, 8):
+            for j in range(0, len(metin) - uzunluk + 1):
+                parca = metin[j:j + uzunluk]
+                if ean_gecerli(parca) and parca not in bulunan:
+                    bulunan.append(parca)
+            if any(len(b) == 13 for b in bulunan):
+                break
+    return [b for b in bulunan if len(b) == 13] or bulunan
+
+
+class RakamOkuyucu(threading.Thread):
+    """Kameradaki goruntuden barkodun altindaki rakamlari okur."""
+
+    def __init__(self, kamera):
+        super().__init__(daemon=True)
+        self.kamera = kamera
+        self.motor = None
+
+    def run(self):
+        try:
+            self.motor = RapidOCR()
+        except Exception:
+            self.kamera.ocr_durum = "kapalı"
+            return
+        self.kamera.ocr_durum = "açık"
+        onceki = None
+        while self.kamera.calisiyor:
+            kare = self.kamera.ham_kare_al()
+            if kare is None:
+                time.sleep(0.2)
+                continue
+            h, w = kare.shape[:2]
+            parca = kare[int(h * 0.15):int(h * 0.9), int(w * 0.05):int(w * 0.95)]
+            if parca.shape[1] < 900:
+                parca = cv2.resize(parca, None, fx=1.6, fy=1.6, interpolation=cv2.INTER_CUBIC)
+            try:
+                sonuc, _ = self.motor(parca)
+            except Exception:
+                sonuc = None
+            for kod in rakamlardan_barkod(sonuc):
+                # 13 haneli kontrol hanesi tutuyorsa hemen, 8 haneliyi iki kez gorunce kabul et
+                if len(kod) == 13 or kod == onceki:
+                    self.kamera.kodlar.put(kod)
+                onceki = kod
+            time.sleep(0.15)
+
 # ----------------------------------------------------------------- kamera
 class KameraOkuyucu(threading.Thread):
     def __init__(self, index):
@@ -178,6 +265,8 @@ class KameraOkuyucu(threading.Thread):
         self.calisiyor = True
         self.kilit = threading.Lock()
         self.son_kare = None
+        self.ham_kare = None
+        self.ocr_durum = "yükleniyor" if OCR_VAR else "kapalı"
         self.kodlar = queue.Queue()
         self.hata = None
 
@@ -193,6 +282,8 @@ class KameraOkuyucu(threading.Thread):
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
         cap.set(cv2.CAP_PROP_AUTOFOCUS, 1)
+        if OCR_VAR:
+            RakamOkuyucu(self).start()
         hatali = 0
         son_kayit = 0.0
         sayac, sayac_t, fps = 0, time.time(), 0
@@ -206,6 +297,8 @@ class KameraOkuyucu(threading.Thread):
                 time.sleep(0.03)
                 continue
             hatali = 0
+            with self.kilit:
+                self.ham_kare = kare.copy()
             simdi = time.time()
             if simdi - son_kayit > 3:      # teshis icin son goruntuyu kaydet
                 son_kayit = simdi
@@ -224,13 +317,17 @@ class KameraOkuyucu(threading.Thread):
                 fps, sayac, sayac_t = sayac, 0, simdi
             # ortada nisan cizgisi
             h, w = kare.shape[:2]
-            cv2.putText(kare, f"Tarama aktif - {fps} kare/sn  ({w}x{h})", (12, 32),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.8, (94, 197, 34), 2)
+            cv2.putText(kare, f"Tarama aktif - {fps} kare/sn ({w}x{h}) - Rakam okuma: {self.ocr_durum}",
+                        (10, 24), cv2.FONT_HERSHEY_SIMPLEX, max(0.4, w / 1700), (94, 197, 34), 2)
             cv2.rectangle(kare, (int(w * 0.1), int(h * 0.2)), (int(w * 0.9), int(h * 0.8)),
                           (255, 255, 255), 1)
             with self.kilit:
                 self.son_kare = kare
         cap.release()
+
+    def ham_kare_al(self):
+        with self.kilit:
+            return self.ham_kare
 
     def kare_al(self):
         with self.kilit:
@@ -518,9 +615,10 @@ class KasaUygulamasi:
         if self.pencere_acik:
             return
         simdi = time.time()
-        if simdi - self.son_okunan.get(kod, 0) < BEKLEME:
-            return
+        onceki = self.son_okunan.get(kod, 0)
         self.son_okunan[kod] = simdi
+        if simdi - onceki < BEKLEME:   # barkod hala kamerada, tekrar ekleme
+            return
         bip()
         self.barkod_ekle(kod)
 

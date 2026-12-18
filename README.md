@@ -13,6 +13,8 @@ Elle kurmak için: `pip install -r requirements.txt` ve ardından `python kasaba
 - Sepet: adet artır/azalt, sil, boşalt
 - İndirim kodu (yüzde veya TL). Varsayılan kodlar: INDIRIM10, INDIRIM20, 50TL
 - Satış geçmişi ve toplam ciro
+- Barkod çizgileri okunamazsa altındaki rakamları kameradan okur (Python 3.12 gerekir)
+- Kayıtlı olmayan barkodun adını ve fiyatını marketfiyati.org.tr üzerinden bulur
 - Kamera yoksa barkod elle ya da USB barkod okuyucuyla girilebilir
 
 Veriler uygulama klasöründe `urunler.json`, `indirimler.json` ve `satislar.json` dosyalarında tutulur.
