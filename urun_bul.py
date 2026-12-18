@@ -101,10 +101,40 @@ def _depolar():
         return []
 
 
-def _benzerlik(a, b):
-    a = set(a.lower().split())
-    b = set(b.lower().split())
+_TR = str.maketrans("çğıöşüâîûÇĞİÖŞÜ", "cgiosuaiucgiosu")
+_GEREKSIZ = {"x", "g", "gr", "kg", "ml", "lt", "l", "pack", "paket", "adet", "li", "lu", "lı", "lü"}
+
+
+def _sade(metin):
+    return metin.lower().translate(_TR)
+
+
+def _kelimeler(metin):
+    sonuc = []
+    for k in _sade(metin).replace(",", " ").replace("/", " ").split():
+        if any(ch.isdigit() for ch in k) or k in _GEREKSIZ or len(k) < 2:
+            continue
+        if k not in sonuc:
+            sonuc.append(k)
+    return sonuc
+
+
+def _benzerlik(aranan, aday):
+    a = set(_kelimeler(aranan))
+    b = set(_kelimeler(aday))
     return len(a & b) / max(1, len(a))
+
+
+def _ad_aramalari(ad):
+    """'Ulker Probis Sandwich Biscuits 10 Pack' -> ['ulker probis sandwich', 'ulker probis']"""
+    k = _kelimeler(ad)
+    aramalar = []
+    for n in (3, 2):
+        if len(k) >= n:
+            q = " ".join(k[:n])
+            if q not in aramalar:
+                aramalar.append(q)
+    return aramalar or [ad]
 
 
 def _urun_sec(icerik, kod, aranan_ad=None):
@@ -112,9 +142,10 @@ def _urun_sec(icerik, kod, aranan_ad=None):
         if str(u.get("id", "")).strip() == kod:
             return u
     if aranan_ad:
-        en_iyi = max(icerik, key=lambda u: _benzerlik(aranan_ad, f"{u.get('brand', '')} {u.get('title', '')}"),
-                     default=None)
-        if en_iyi and _benzerlik(aranan_ad, f"{en_iyi.get('brand', '')} {en_iyi.get('title', '')}") >= 0.6:
+        def puan(u):
+            return _benzerlik(aranan_ad, f"{u.get('brand', '')} {u.get('title', '')}")
+        en_iyi = max(icerik, key=puan, default=None)
+        if en_iyi and puan(en_iyi) >= 0.99:   # aranan kelimelerin hepsi gecmeli
             return en_iyi
     return None
 
@@ -128,7 +159,8 @@ def _marketfiyati(kod, aranan_ad=None):
     denemeler = [("searchByIdentity", dict(ortak, identity=kod, identityType="id")),
                  ("search", dict(ortak, keywords=kod))]
     if aranan_ad:
-        denemeler.append(("search", dict(ortak, keywords=aranan_ad)))
+        for q in _ad_aramalari(aranan_ad):
+            denemeler.append(("search", dict(ortak, keywords=q)))
     for uc, veri in denemeler:
         try:
             cevap = _post(f"{MF_API}/{uc}", veri)
@@ -137,7 +169,7 @@ def _marketfiyati(kod, aranan_ad=None):
         icerik = (cevap or {}).get("content") or []
         if not icerik:
             continue
-        secilen = _urun_sec(icerik, kod, aranan_ad if uc == "search" and veri.get("keywords") == aranan_ad else None)
+        secilen = _urun_sec(icerik, kod, veri.get("keywords") if uc == "search" and aranan_ad else None)
         if secilen is None and uc == "searchByIdentity":
             secilen = icerik[0]
         if secilen is None:
