@@ -38,6 +38,9 @@ jobs:
           yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platforms;android-33" "platform-tools"
           ls "$ANDROID_SDK_ROOT/build-tools"
+          sudo mkdir -p "$ANDROID_SDK_ROOT/tools/bin"
+          for t in sdkmanager avdmanager; do sudo ln -sf "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/$t" "$ANDROID_SDK_ROOT/tools/bin/$t"; done
+          ls -la "$ANDROID_SDK_ROOT/tools/bin"
           sed -i "/^\[app\]/a android.sdk_path = $ANDROID_SDK_ROOT\nandroid.skip_update = True" android/buildozer.spec
           head -4 android/buildozer.spec
 
