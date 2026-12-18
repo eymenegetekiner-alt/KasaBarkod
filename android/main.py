@@ -23,7 +23,7 @@ from kivy.graphics import Color, Rectangle, Line
 from kivy.utils import platform, get_color_from_hex as hx
 
 try:
-    from PIL import Image
+    from PIL import Image, ImageOps, ImageFilter
     from pyzbar import pyzbar
     BARKOD_VAR = True
 except Exception:  # masaustunde libzbar yoksa
@@ -152,10 +152,25 @@ class KameraAlani(FloatLayout):
         if not BARKOD_VAR:
             self.bilgi.text = "Barkod kütüphanesi yüklenemedi"
         self.olay = Clock.schedule_interval(self.tara, 0.3)
+        Clock.schedule_once(self.odakla, 1.5)
+
+    def odakla(self, *_):
+        """Android kamerada surekli otomatik odagi ac."""
+        try:
+            ac = self.kamera._camera._android_camera
+            p = ac.getParameters()
+            modlar = p.getSupportedFocusModes()
+            for mod in ("continuous-picture", "continuous-video", "auto"):
+                if modlar.contains(mod):
+                    p.setFocusMode(mod)
+                    break
+            ac.setParameters(p)
+        except Exception:
+            pass
 
     def _nisan(self, *_):
         w, h = self.size
-        self.nisan.rectangle = (self.x + w * 0.15, self.y + h * 0.3, w * 0.7, h * 0.4)
+        self.nisan.rectangle = (self.x + w * 0.1, self.y + h * 0.2, w * 0.8, h * 0.6)
 
     def tara(self, _dt):
         if not BARKOD_VAR or self.kamera is None:
@@ -166,6 +181,15 @@ class KameraAlani(FloatLayout):
         try:
             gorsel = Image.frombytes("RGBA", tex.size, tex.pixels).convert("L")
             sonuclar = pyzbar.decode(gorsel)
+            if not sonuclar:
+                # kotu kamera: ortayi kirp, buyut, kontrast ve netlik artir
+                w, h = gorsel.size
+                parca = gorsel.crop((int(w * 0.1), int(h * 0.2), int(w * 0.9), int(h * 0.8)))
+                if parca.size[0] < 1400:
+                    parca = parca.resize((parca.size[0] * 2, parca.size[1] * 2), Image.BICUBIC)
+                parca = ImageOps.autocontrast(parca, cutoff=1)
+                parca = parca.filter(ImageFilter.UnsharpMask(radius=3, percent=180, threshold=2))
+                sonuclar = pyzbar.decode(parca)
         except Exception:
             return
         for s in sonuclar:
@@ -239,7 +263,7 @@ class AnaEkran(Screen):
         sol = BoxLayout(orientation="vertical", spacing=dp(8))
         self.kamera = KameraAlani(uyg, kamera_index)
         sol.add_widget(self.kamera)
-        self.durum = yazi("Barkodu kameraya tutun", 17, SOLUK, size_hint_y=None, height=dp(34))
+        self.durum = yazi("Barkodu çerçevenin içine, 10-20 cm uzaktan tutun", 17, SOLUK, size_hint_y=None, height=dp(34))
         sol.add_widget(self.durum)
         elle = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(8))
         self.elle = giris("Barkod numarası")
@@ -385,6 +409,9 @@ class KasaBarkodApp(App):
         self.barkod_ekle(kod)
 
     def barkod_ekle(self, kod):
+        kod = "".join(kod.split())
+        if not kod:
+            return
         urun = self.urunler.get(kod)
         if urun is None:
             self.yeni_urun_sor(kod)

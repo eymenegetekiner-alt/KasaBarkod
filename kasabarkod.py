@@ -120,6 +120,54 @@ def kameralari_bul():
     return bulunan
 
 
+
+# ----------------------------------------------------------------- barkod cozme
+CLAHE = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
+
+def _noktalar(pos, olcek=1.0, dx=0, dy=0):
+    return [(int(p.x / olcek + dx), int(p.y / olcek + dy))
+            for p in (pos.top_left, pos.top_right, pos.bottom_right, pos.bottom_left)]
+
+
+def barkod_coz(kare):
+    """Kotu kameralar icin kademeli barkod okuma. [(kod, noktalar), ...] dondurur."""
+    # 1) normal goruntu
+    try:
+        sonuc = zxingcpp.read_barcodes(kare)
+    except Exception:
+        sonuc = []
+    if sonuc:
+        return [(s.text, _noktalar(s.position)) for s in sonuc if s.text]
+
+    gri = cv2.cvtColor(kare, cv2.COLOR_BGR2GRAY)
+    # 2) kontrast artir + gurultu azaltma
+    try:
+        sonuc = zxingcpp.read_barcodes(CLAHE.apply(gri), try_denoise=True)
+    except Exception:
+        sonuc = []
+    if sonuc:
+        return [(s.text, _noktalar(s.position)) for s in sonuc if s.text]
+
+    # 3) ortadaki bolgeyi kirp, buyut, keskinlestir
+    h, w = gri.shape
+    x0, y0, x1, y1 = int(w * 0.1), int(h * 0.2), int(w * 0.9), int(h * 0.8)
+    parca = gri[y0:y1, x0:x1]
+    olcek = 2.0 if parca.shape[1] < 1400 else 1.0
+    if olcek != 1.0:
+        parca = cv2.resize(parca, None, fx=olcek, fy=olcek, interpolation=cv2.INTER_CUBIC)
+    bulanik = cv2.GaussianBlur(parca, (0, 0), 3)
+    keskin = cv2.addWeighted(parca, 1.8, bulanik, -0.8, 0)
+    keskin = CLAHE.apply(keskin)
+    for binarizer in (zxingcpp.Binarizer.LocalAverage, zxingcpp.Binarizer.GlobalHistogram):
+        try:
+            sonuc = zxingcpp.read_barcodes(keskin, binarizer=binarizer, try_denoise=True)
+        except Exception:
+            sonuc = []
+        if sonuc:
+            return [(s.text, _noktalar(s.position, olcek, x0, y0)) for s in sonuc if s.text]
+    return []
+
+
 # ----------------------------------------------------------------- kamera
 class KameraOkuyucu(threading.Thread):
     def __init__(self, index):
@@ -139,8 +187,10 @@ class KameraOkuyucu(threading.Thread):
         if not cap.isOpened():
             self.hata = "Kamera açılamadı."
             return
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+        cap.set(cv2.CAP_PROP_AUTOFOCUS, 1)
         hatali = 0
         while self.calisiyor:
             ok, kare = cap.read()
@@ -152,24 +202,15 @@ class KameraOkuyucu(threading.Thread):
                 time.sleep(0.03)
                 continue
             hatali = 0
-            try:
-                sonuclar = zxingcpp.read_barcodes(kare)
-            except Exception:
-                sonuclar = []
-            for s in sonuclar:
-                if not s.text:
-                    continue
-                p = s.position
-                noktalar = [(p.top_left.x, p.top_left.y), (p.top_right.x, p.top_right.y),
-                            (p.bottom_right.x, p.bottom_right.y), (p.bottom_left.x, p.bottom_left.y)]
+            for kod, noktalar in barkod_coz(kare):
                 for a, b in zip(noktalar, noktalar[1:] + noktalar[:1]):
                     cv2.line(kare, a, b, (94, 197, 34), 4)
-                cv2.putText(kare, s.text, (noktalar[0][0], max(30, noktalar[0][1] - 12)),
+                cv2.putText(kare, kod, (noktalar[0][0], max(30, noktalar[0][1] - 12)),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.9, (94, 197, 34), 2)
-                self.kodlar.put(s.text)
+                self.kodlar.put(kod)
             # ortada nisan cizgisi
             h, w = kare.shape[:2]
-            cv2.rectangle(kare, (int(w * 0.2), int(h * 0.3)), (int(w * 0.8), int(h * 0.7)),
+            cv2.rectangle(kare, (int(w * 0.1), int(h * 0.2)), (int(w * 0.9), int(h * 0.8)),
                           (255, 255, 255), 1)
             with self.kilit:
                 self.son_kare = kare
@@ -315,7 +356,7 @@ class KasaUygulamasi:
                                      text="Kamera kapalı" if kamera_index is None else "Kamera açılıyor...")
         self.kamera_alani.grid(row=0, column=0, sticky="nsew")
 
-        self.durum = tk.Label(sol, text="Barkodu kameraya tutun", bg=SIYAH, fg=SOLUK,
+        self.durum = tk.Label(sol, text="Barkodu kameraya tutun (çerçevenin içine, 10-20 cm uzaktan)", bg=SIYAH, fg=SOLUK,
                               font=("Segoe UI", 13), anchor="w")
         self.durum.grid(row=1, column=0, sticky="ew", pady=(10, 6))
 
@@ -467,6 +508,9 @@ class KasaUygulamasi:
         self.barkod_ekle(kod)
 
     def barkod_ekle(self, kod):
+        kod = "".join(kod.split())
+        if not kod:
+            return
         urun = self.urunler.get(kod)
         if urun is None:
             self.yeni_urun_sor(kod)
