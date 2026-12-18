@@ -388,8 +388,10 @@ class KasaUygulamasi:
         self.root = root
         root.title("KasaBarkod")
         root.configure(bg=SIYAH)
-        root.geometry("1280x760")
-        root.minsize(1000, 640)
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        w, h = min(1280, sw - 40), min(760, sh - 120)
+        root.geometry(f"{w}x{h}+{max(10, (sw - w) // 2)}+60")   # gorev cubugu ustteyse altinda kalsin
+        root.minsize(900, 560)
         root.protocol("WM_DELETE_WINDOW", self.kapat)
 
         self.urunler = oku_json(URUN_DOSYA, {})
@@ -838,7 +840,16 @@ class KasaUygulamasi:
         p = tk.Toplevel(self.root)
         p.title(baslik)
         p.configure(bg=SIYAH)
-        p.geometry(boyut)
+        # ana pencerenin ortasinda ac, baslik cubugu ekranda kalsin
+        self.root.update_idletasks()
+        gw, gy = (int(x) for x in boyut.split("x"))
+        ekran_w, ekran_h = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        gw, gy = min(gw, ekran_w - 40), min(gy, ekran_h - 100)
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - gw) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - gy) // 2
+        x = max(10, min(x, ekran_w - gw - 10))
+        y = max(60, min(y, ekran_h - gy - 50))   # ustteki gorev cubugunun altinda kalmasin
+        p.geometry(f"{gw}x{gy}+{x}+{y}")
         p.transient(self.root)
         cubuk = tk.Frame(p, bg=SIYAH)
         cubuk.pack(side="bottom", fill="x", padx=12, pady=(0, 12))
