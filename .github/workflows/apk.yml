@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: apk
+  cancel-in-progress: true
+
 jobs:
   apk:
     runs-on: ubuntu-22.04
@@ -39,7 +43,22 @@ jobs:
 
       - name: APK derle
         working-directory: android
-        run: yes | buildozer -v android debug
+        run: |
+          set -o pipefail
+          yes | buildozer -v android debug 2>&1 | tee ../derleme.log
+
+      - name: Hata kaydini kaydet
+        if: failure()
+        run: |
+          tail -n 400 derleme.log > son.log || true
+          grep -n -i -E "error|failed|exception|traceback" derleme.log | tail -n 150 > hatalar.log || true
+          git config user.name "derleme-bot"
+          git config user.email "derleme-bot@users.noreply.github.com"
+          git checkout --orphan derleme-kaydi
+          git rm -rf --cached . > /dev/null
+          git add -f son.log hatalar.log
+          git commit -m "Derleme hata kaydi ${{ github.run_number }}"
+          git push -f origin derleme-kaydi
 
       - name: APK dosyasi
         uses: actions/upload-artifact@v4
