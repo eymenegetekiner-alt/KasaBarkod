@@ -109,13 +109,16 @@ def _sade(metin):
     return metin.lower().translate(_TR)
 
 
-def _kelimeler(metin):
-    sonuc = []
-    for k in _sade(metin).replace(",", " ").replace("/", " ").split():
-        if any(ch.isdigit() for ch in k) or k in _GEREKSIZ or len(k) < 2:
+def _kelimeler(metin, turkce=False):
+    sonuc, gorulen = [], set()
+    for k in metin.replace(",", " ").replace("/", " ").split():
+        sade = _sade(k)
+        if any(ch.isdigit() for ch in k) or sade in _GEREKSIZ or len(k) < 2:
             continue
-        if k not in sonuc:
-            sonuc.append(k)
+        if sade in gorulen:          # Ulker / Ülker gibi tekrarlar
+            continue
+        gorulen.add(sade)
+        sonuc.append(k.lower() if turkce else sade)
     return sonuc
 
 
@@ -126,14 +129,16 @@ def _benzerlik(aranan, aday):
 
 
 def _ad_aramalari(ad):
-    """'Ulker Probis Sandwich Biscuits 10 Pack' -> ['ulker probis sandwich', 'ulker probis']"""
-    k = _kelimeler(ad)
+    """Hem Turkce harfli hem cevrilmis kisa aramalar:
+    'Ülker Probis Sandwich 10 Pack' -> ['ülker probis sandwich', 'ulker probis sandwich', 'ülker probis', 'ulker probis']"""
     aramalar = []
+    tr, ascii_ = _kelimeler(ad, turkce=True), _kelimeler(ad)
     for n in (3, 2):
-        if len(k) >= n:
-            q = " ".join(k[:n])
-            if q not in aramalar:
-                aramalar.append(q)
+        for k in (tr, ascii_):
+            if len(k) >= n:
+                q = " ".join(k[:n])
+                if q not in aramalar:
+                    aramalar.append(q)
     return aramalar or [ad]
 
 
