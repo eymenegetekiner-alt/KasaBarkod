@@ -346,6 +346,9 @@ class KasaBarkodApp(App):
         self.pencere_acik = False
         self.ana = None
         self.araniyor = set()
+        self.internet_sonuclari = {}
+        self.sorma_bitis = {}
+        self.adaylar = {}
 
         self.sm = ScreenManager(transition=NoTransition())
         self.sm.add_widget(BaslangicEkrani(self, name="baslangic"))
@@ -407,9 +410,16 @@ class KasaBarkodApp(App):
         if self.pencere_acik:
             return
         simdi = time.time()
-        if simdi - self.son_okunan.get(kod, 0) < BEKLEME:
+        # yanlis okumalari ele: ayni numara 2 sn icinde en az 2 kez okunmali
+        self.adaylar = {k: v for k, v in self.adaylar.items() if simdi - v[1] < 2.0}
+        sayi = self.adaylar.get(kod, (0, 0))[0] + 1
+        self.adaylar[kod] = (sayi, simdi)
+        if sayi < 2:
             return
+        onceki = self.son_okunan.get(kod, 0)
         self.son_okunan[kod] = simdi
+        if simdi - onceki < BEKLEME:   # barkod hala kamerada, tekrar ekleme
+            return
         self.barkod_ekle(kod)
 
     def barkod_ekle(self, kod):
@@ -439,6 +449,11 @@ class KasaBarkodApp(App):
     def internette_ara(self, kod):
         if kod in self.araniyor:
             return
+        if time.time() < self.sorma_bitis.get(kod, 0):   # yakin zamanda iptal edildi
+            return
+        if kod in self.internet_sonuclari:
+            self.internet_sonucu(kod, self.internet_sonuclari[kod])
+            return
         self.araniyor.add(kod)
         self.durum_yaz(f"{kod} internette aranıyor...", SARI)
 
@@ -452,6 +467,7 @@ class KasaBarkodApp(App):
 
     def internet_sonucu(self, kod, sonuc):
         self.araniyor.discard(kod)
+        self.internet_sonuclari[kod] = sonuc
         if kod in self.urunler:
             self.barkod_ekle(kod)
             return
@@ -570,9 +586,11 @@ class KasaBarkodApp(App):
         p = Popup(title="Yeni ürün", content=kutu, size_hint=(0.55, 0.52), auto_dismiss=False,
                   separator_color=MAVI)
 
-        def kapat():
+        def kapat(iptal=True):
             self.pencere_acik = False
             self.son_okunan[kod] = time.time()
+            if iptal:
+                self.sorma_bitis[kod] = time.time() + 60   # 1 dakika tekrar sorma
             p.dismiss()
 
         def kaydet():
@@ -587,7 +605,7 @@ class KasaBarkodApp(App):
                 return
             self.urunler[kod] = {"ad": a, "fiyat": f}
             self.yaz(self.urun_dosya, self.urunler)
-            kapat()
+            kapat(iptal=False)
             self.barkod_ekle(kod)
 
         ad.bind(on_text_validate=lambda *_: setattr(fiyat, "focus", True))
