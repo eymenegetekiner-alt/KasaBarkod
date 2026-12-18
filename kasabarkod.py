@@ -1060,7 +1060,32 @@ class KasaUygulamasi:
         self.root.after(150, self.root.destroy)
 
 
+def _312_ile_yeniden_ac():
+    """Rakam okuma (OCR) bu Python'da yoksa, Python 3.12 ile kendini yeniden baslat."""
+    if OCR_VAR or os.name != "nt" or os.environ.get("KASABARKOD_YENIDEN"):
+        return False
+    if sys.version_info[:2] == (3, 12):
+        return False
+    import subprocess
+    gizli = 0x08000000  # CREATE_NO_WINDOW
+    try:
+        kontrol = subprocess.run(["py", "-3.12", "-c", "import rapidocr_onnxruntime, cv2, zxingcpp, PIL"],
+                                 capture_output=True, timeout=60, creationflags=gizli)
+        if kontrol.returncode != 0:
+            subprocess.run(["py", "-3.12", "-m", "pip", "install", "-q", "-r",
+                            os.path.join(KLASOR, "requirements.txt")],
+                           capture_output=True, timeout=900, creationflags=gizli)
+        ortam = dict(os.environ, KASABARKOD_YENIDEN="1")
+        subprocess.Popen(["pyw", "-3.12", os.path.abspath(__file__)], cwd=KLASOR, env=ortam,
+                         creationflags=gizli)
+        return True
+    except Exception:
+        return False
+
+
 def main():
+    if _312_ile_yeniden_ac():
+        return
     try:
         from ctypes import windll
         windll.shcore.SetProcessDpiAwareness(1)
