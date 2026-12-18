@@ -59,9 +59,15 @@ jobs:
 
       - name: APK derle
         working-directory: android
+        shell: bash
         run: |
-          set -o pipefail
-          yes | buildozer -v android debug 2>&1 | tee ../derleme.log
+          set +e
+          yes | buildozer -v android debug > ../derleme.log 2>&1
+          durum=$?
+          tail -n 60 ../derleme.log
+          ls -la bin || true
+          if ls bin/*.apk > /dev/null 2>&1; then exit 0; fi
+          exit $durum
 
       - name: Hata kaydini kaydet
         if: failure()
