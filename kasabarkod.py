@@ -662,6 +662,14 @@ class KasaUygulamasi:
         if self.pencere_acik:
             return
         simdi = time.time()
+        # yanlis okumalari ele: ayni numara 2 sn icinde en az 2 kez okunmali
+        if not hasattr(self, "adaylar"):
+            self.adaylar = {}
+        self.adaylar = {k: v for k, v in self.adaylar.items() if simdi - v[1] < 2.0}
+        sayi = self.adaylar.get(kod, (0, 0))[0] + 1
+        self.adaylar[kod] = (sayi, simdi)
+        if sayi < 2:
+            return
         onceki = self.son_okunan.get(kod, 0)
         self.son_okunan[kod] = simdi
         if simdi - onceki < BEKLEME:   # barkod hala kamerada, tekrar ekleme

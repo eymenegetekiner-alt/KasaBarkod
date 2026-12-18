@@ -7,6 +7,7 @@ import json
 import os
 import ssl
 import time
+import urllib.error
 import urllib.request
 
 KAYIT_DOSYASI = None   # kasabarkod.py ayarlar
@@ -21,11 +22,23 @@ def _kaydet(metin):
     except Exception:
         pass
 
-try:
-    import certifi
-    _SSL = ssl.create_default_context(cafile=certifi.where())
-except Exception:
-    _SSL = ssl.create_default_context()
+def _ssl_baglami():
+    # 1) Windows/macOS sertifika deposu (eksik ara sertifikalari da bulur)
+    try:
+        import truststore
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except Exception:
+        pass
+    # 2) certifi
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
+_SSL = _ssl_baglami()
+
 
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/138.0 Safari/537.36")

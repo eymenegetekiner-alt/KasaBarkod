@@ -3,3 +3,5 @@ zxing-cpp
 pillow
 pygrabber
 rapidocr_onnxruntime
+truststore
+certifi
