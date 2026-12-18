@@ -231,7 +231,7 @@ class RakamOkuyucu(threading.Thread):
 
     def run(self):
         try:
-            self.motor = RapidOCR()
+            self.motor = RapidOCR(intra_op_num_threads=1, inter_op_num_threads=1, use_cls=False)
         except Exception:
             self.kamera.ocr_durum = "kapalı"
             return
@@ -244,8 +244,10 @@ class RakamOkuyucu(threading.Thread):
                 continue
             h, w = kare.shape[:2]
             parca = kare[int(h * 0.15):int(h * 0.9), int(w * 0.05):int(w * 0.95)]
-            if parca.shape[1] < 900:
-                parca = cv2.resize(parca, None, fx=1.6, fy=1.6, interpolation=cv2.INTER_CUBIC)
+            if parca.shape[1] < 700:
+                parca = cv2.resize(parca, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC)
+            elif parca.shape[1] > 1100:
+                parca = cv2.resize(parca, None, fx=0.75, fy=0.75, interpolation=cv2.INTER_AREA)
             try:
                 sonuc, _ = self.motor(parca)
             except Exception:
@@ -255,10 +257,37 @@ class RakamOkuyucu(threading.Thread):
                 if len(kod) == 13 or kod == onceki:
                     self.kamera.kodlar.put(kod)
                 onceki = kod
-            time.sleep(0.15)
+            time.sleep(0.8)   # islemciyi yormamak icin
 
 # ----------------------------------------------------------------- kamera
+class BarkodCozucu(threading.Thread):
+    """Kamerayi bekletmeden arkada barkod cizgilerini okur."""
+
+    def __init__(self, kamera):
+        super().__init__(daemon=True)
+        self.kamera = kamera
+
+    def run(self):
+        while self.kamera.calisiyor:
+            kare = self.kamera.ham_kare_al()
+            if kare is None:
+                time.sleep(0.05)
+                continue
+            try:
+                sonuclar = barkod_coz(kare)
+            except Exception:
+                sonuclar = []
+            with self.kamera.kilit:
+                self.kamera.kutular = (time.time(), sonuclar)
+            for kod, _ in sonuclar:
+                self.kamera.kodlar.put(kod)
+            self.kamera.okuma_sayaci += 1
+            time.sleep(0.02)
+
+
 class KameraOkuyucu(threading.Thread):
+    """Sadece goruntu alir ve gosterir; okuma ayri is parcaciklarinda yapilir."""
+
     def __init__(self, index):
         super().__init__(daemon=True)
         self.index = index
@@ -266,6 +295,8 @@ class KameraOkuyucu(threading.Thread):
         self.kilit = threading.Lock()
         self.son_kare = None
         self.ham_kare = None
+        self.kutular = (0.0, [])
+        self.okuma_sayaci = 0
         self.ocr_durum = "yükleniyor" if OCR_VAR else "kapalı"
         self.kodlar = queue.Queue()
         self.hata = None
@@ -282,11 +313,13 @@ class KameraOkuyucu(threading.Thread):
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
         cap.set(cv2.CAP_PROP_AUTOFOCUS, 1)
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        BarkodCozucu(self).start()
         if OCR_VAR:
             RakamOkuyucu(self).start()
         hatali = 0
         son_kayit = 0.0
-        sayac, sayac_t, fps = 0, time.time(), 0
+        sayac, sayac_t, fps, okuma_hizi, onceki_okuma = 0, time.time(), 0, 0, 0
         while self.calisiyor:
             ok, kare = cap.read()
             if not ok or kare is None:
@@ -298,7 +331,9 @@ class KameraOkuyucu(threading.Thread):
                 continue
             hatali = 0
             with self.kilit:
-                self.ham_kare = kare.copy()
+                self.ham_kare = kare
+                zaman, kutular = self.kutular
+            goster = kare.copy()
             simdi = time.time()
             if simdi - son_kayit > 3:      # teshis icin son goruntuyu kaydet
                 son_kayit = simdi
@@ -306,23 +341,24 @@ class KameraOkuyucu(threading.Thread):
                     cv2.imwrite(os.path.join(KLASOR, "kamera_son.jpg"), kare)
                 except Exception:
                     pass
-            for kod, noktalar in barkod_coz(kare):
-                for a, b in zip(noktalar, noktalar[1:] + noktalar[:1]):
-                    cv2.line(kare, a, b, (94, 197, 34), 4)
-                cv2.putText(kare, kod, (noktalar[0][0], max(30, noktalar[0][1] - 12)),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.9, (94, 197, 34), 2)
-                self.kodlar.put(kod)
+            if simdi - zaman < 0.6:
+                for kod, noktalar in kutular:
+                    for a, b in zip(noktalar, noktalar[1:] + noktalar[:1]):
+                        cv2.line(goster, a, b, (94, 197, 34), 4)
+                    cv2.putText(goster, kod, (noktalar[0][0], max(30, noktalar[0][1] - 12)),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.9, (94, 197, 34), 2)
             sayac += 1
             if simdi - sayac_t >= 1:
+                okuma_hizi = self.okuma_sayaci - onceki_okuma
+                onceki_okuma = self.okuma_sayaci
                 fps, sayac, sayac_t = sayac, 0, simdi
-            # ortada nisan cizgisi
-            h, w = kare.shape[:2]
-            cv2.putText(kare, f"Tarama aktif - {fps} kare/sn ({w}x{h}) - Rakam okuma: {self.ocr_durum}",
-                        (10, 24), cv2.FONT_HERSHEY_SIMPLEX, max(0.4, w / 1700), (94, 197, 34), 2)
-            cv2.rectangle(kare, (int(w * 0.1), int(h * 0.2)), (int(w * 0.9), int(h * 0.8)),
+            h, w = goster.shape[:2]
+            cv2.putText(goster, f"Goruntu {fps} kare/sn - Okuma {okuma_hizi}/sn ({w}x{h}) - Rakam okuma: {self.ocr_durum}",
+                        (10, 24), cv2.FONT_HERSHEY_SIMPLEX, max(0.4, w / 1800), (94, 197, 34), 2)
+            cv2.rectangle(goster, (int(w * 0.1), int(h * 0.2)), (int(w * 0.9), int(h * 0.8)),
                           (255, 255, 255), 1)
             with self.kilit:
-                self.son_kare = kare
+                self.son_kare = goster
         cap.release()
 
     def ham_kare_al(self):
