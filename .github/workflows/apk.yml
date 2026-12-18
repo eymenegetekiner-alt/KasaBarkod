@@ -1,0 +1,55 @@
+name: APK Derle
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/apk.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Sistem paketleri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openjdk-17-jdk autoconf automake libtool \
+            pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake \
+            libffi-dev libssl-dev gettext autopoint
+
+      - name: Buildozer kur
+        run: pip install --upgrade "buildozer==1.5.0" "cython==0.29.36" setuptools
+
+      - name: Onbellek
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.buildozer
+            android/.buildozer
+          key: buildozer-${{ hashFiles('android/buildozer.spec') }}
+
+      - name: APK derle
+        working-directory: android
+        run: yes | buildozer -v android debug
+
+      - name: APK dosyasi
+        uses: actions/upload-artifact@v4
+        with:
+          name: KasaBarkod-apk
+          path: android/bin/*.apk
+
+      - name: Surum olarak yayinla
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: KasaBarkod APK ${{ github.run_number }}
+          files: android/bin/*.apk

@@ -16,3 +16,7 @@ Elle kurmak için: `pip install -r requirements.txt` ve ardından `python kasaba
 - Kamera yoksa barkod elle ya da USB barkod okuyucuyla girilebilir
 
 Veriler uygulama klasöründe `urunler.json`, `indirimler.json` ve `satislar.json` dosyalarında tutulur.
+
+## Android (APK)
+`android/` klasöründe tablet için Kivy sürümü var. GitHub her yüklemede APK'yı otomatik derler
+(Actions > "APK Derle"). Bitince APK, repodaki **Releases** bölümünden indirilebilir.
