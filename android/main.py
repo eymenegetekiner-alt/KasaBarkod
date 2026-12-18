@@ -6,7 +6,7 @@ import time
 from datetime import datetime
 import threading
 
-from urun_bul import urun_bul
+from urun_bul import urun_bul, ada_gore_bul
 
 from kivy.app import App
 from kivy.clock import Clock
@@ -581,9 +581,38 @@ class KasaBarkodApp(App):
         kutu.add_widget(ad)
         kutu.add_widget(fiyat)
         hata = yazi("", 14, KIRMIZI, hiza="center", size_hint_y=None, height=dp(22))
+
+        def internette_bul():
+            yazilan = ad.text.strip()
+            if not yazilan:
+                hata.color = SARI
+                hata.text = "Önce eşya adını yazın"
+                return
+            hata.color = SARI
+            hata.text = "Aranıyor..."
+
+            def ara():
+                try:
+                    sonuc = ada_gore_bul(yazilan)
+                except Exception:
+                    sonuc = None
+                Clock.schedule_once(lambda *_: bulundu(sonuc))
+            threading.Thread(target=ara, daemon=True).start()
+
+        def bulundu(sonuc):
+            if sonuc and sonuc["fiyat"]:
+                fiyat.text = f"{sonuc['fiyat']:.2f}".replace(".", ",")
+                hata.color = YESIL
+                hata.text = f"Bulundu: {sonuc['ad']}"
+            else:
+                hata.color = KIRMIZI
+                hata.text = "Bulunamadı, adı farklı yazın ya da fiyatı girin"
+
+        kutu.add_widget(buton("Fiyatı internette bul", internette_bul, MAVI, 14,
+                              size_hint_y=None, height=dp(44)))
         kutu.add_widget(hata)
         satir = BoxLayout(size_hint_y=None, height=dp(54), spacing=dp(10))
-        p = Popup(title="Yeni ürün", content=kutu, size_hint=(0.55, 0.52), auto_dismiss=False,
+        p = Popup(title="Yeni ürün", content=kutu, size_hint=(0.6, 0.66), auto_dismiss=False,
                   separator_color=MAVI)
 
         def kapat(iptal=True):
@@ -598,9 +627,11 @@ class KasaBarkodApp(App):
             try:
                 f = fiyat_coz(fiyat.text)
             except ValueError:
+                hata.color = KIRMIZI
                 hata.text = "Fiyatı sayı olarak yazın (örn. 12,50)"
                 return
             if not a:
+                hata.color = KIRMIZI
                 hata.text = "Eşya adını yazın"
                 return
             self.urunler[kod] = {"ad": a, "fiyat": f}

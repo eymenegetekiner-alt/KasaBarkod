@@ -161,8 +161,10 @@ def _marketfiyati(kod, aranan_ad=None):
              "pages": 0, "size": 24}
     if depolar:
         ortak["depots"] = depolar
-    denemeler = [("searchByIdentity", dict(ortak, identity=kod, identityType="id")),
-                 ("search", dict(ortak, keywords=kod))]
+    denemeler = []
+    if kod and kod != "-":
+        denemeler += [("searchByIdentity", dict(ortak, identity=kod, identityType="id")),
+                      ("search", dict(ortak, keywords=kod))]
     if aranan_ad:
         for q in _ad_aramalari(aranan_ad):
             denemeler.append(("search", dict(ortak, keywords=q)))
@@ -245,6 +247,20 @@ def urun_bul(kod):
         if mf:
             return _sonuc(mf[0], mf[1], "marketfiyati.org.tr")
         return _sonuc(off[0], [], "Open Food Facts")
+    return None
+
+
+def ada_gore_bul(ad):
+    """Kullanicinin yazdigi adla market fiyatlarinda arar. Bulamazsa None."""
+    ad = (ad or "").strip()
+    if not ad:
+        return None
+    try:
+        mf = _marketfiyati("-", aranan_ad=ad)
+    except Exception:
+        mf = None
+    if mf:
+        return _sonuc(mf[0], mf[1], "marketfiyati.org.tr")
     return None
 
 

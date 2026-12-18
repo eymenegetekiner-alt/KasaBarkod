@@ -29,7 +29,7 @@ except ImportError as e:
     sys.exit(1)
 
 import urun_bul as _ub
-from urun_bul import urun_bul
+from urun_bul import urun_bul, ada_gore_bul
 
 try:  # barkodun altindaki rakamlari okumak icin (Python 3.12 gerekir)
     from rapidocr_onnxruntime import RapidOCR
@@ -877,7 +877,7 @@ class KasaUygulamasi:
 
     def yeni_urun_sor(self, kod, onerilen_ad=""):
         self.pencere_acik = True
-        p = self.alt_pencere("Yeni ürün", "440x360")
+        p = self.alt_pencere("Yeni ürün", "460x440")
         p.attributes("-topmost", True)
         tk.Label(p, text="Bu barkod kayıtlı değil", bg=SIYAH, fg=SARI,
                  font=("Segoe UI", 14, "bold")).pack(pady=(16, 2))
@@ -918,8 +918,48 @@ class KasaUygulamasi:
 
         ad.bind("<Return>", lambda e: fiyat.focus_set())
         fiyat.bind("<Return>", lambda e: kaydet())
+
+        bilgi = tk.Label(p, text="", bg=SIYAH, fg=SOLUK, font=("Segoe UI", 10), wraplength=380)
+
+        def internette_bul():
+            yazilan = ad.get().strip()
+            if not yazilan:
+                bilgi.config(text="Önce eşya adını yazın (paketteki marka ve ürün adı)", fg=SARI)
+                return
+            bilgi.config(text="Aranıyor...", fg=SARI)
+            sonuc_kutusu = []
+
+            def ara():
+                try:
+                    sonuc_kutusu.append(ada_gore_bul(yazilan))
+                except Exception:
+                    sonuc_kutusu.append(None)
+            threading.Thread(target=ara, daemon=True).start()
+
+            def bekle():
+                if not p.winfo_exists():
+                    return
+                if not sonuc_kutusu:
+                    p.after(150, bekle)
+                    return
+                sonuc = sonuc_kutusu[0]
+                if sonuc and sonuc["fiyat"]:
+                    fiyat.delete(0, "end")
+                    fiyat.insert(0, f"{sonuc['fiyat']:.2f}".replace(".", ","))
+                    aralik = ""
+                    if sonuc["en_az"] != sonuc["en_cok"]:
+                        aralik = f" (marketlerde {tl(sonuc['en_az'])} - {tl(sonuc['en_cok'])})"
+                    bilgi.config(text=f"Bulundu: {sonuc['ad']}{aralik}", fg=YESIL)
+                    fiyat.focus_set()
+                else:
+                    bilgi.config(text="Bulunamadı. Adı farklı yazmayı deneyin ya da fiyatı kendiniz girin.", fg=KIRMIZI)
+            bekle()
+
+        self.buton(p, "🔎 Fiyatı internette bul", internette_bul, MAVI,
+                   font=("Segoe UI", 10, "bold")).pack(pady=(10, 0))
+        bilgi.pack(pady=(4, 0))
         satir = tk.Frame(p, bg=SIYAH)
-        satir.pack(pady=16)
+        satir.pack(pady=12)
         self.buton(satir, "Kaydet ve Sepete Ekle", kaydet, YESIL).pack(side="left", padx=4)
         self.buton(satir, "İptal", kapat).pack(side="left", padx=4)
         p.protocol("WM_DELETE_WINDOW", kapat)
