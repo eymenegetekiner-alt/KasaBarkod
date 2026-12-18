@@ -31,7 +31,7 @@ jobs:
             libffi-dev libssl-dev gettext autopoint
 
       - name: Buildozer kur
-        run: pip install --upgrade "buildozer==1.5.0" "cython==0.29.36" setuptools
+        run: pip install --upgrade buildozer cython setuptools
 
       - name: Onbellek
         uses: actions/cache@v4
@@ -39,7 +39,7 @@ jobs:
           path: |
             ~/.buildozer
             android/.buildozer
-          key: buildozer-${{ hashFiles('android/buildozer.spec') }}
+          key: buildozer-v2-${{ hashFiles('android/buildozer.spec') }}
 
       - name: APK derle
         working-directory: android
