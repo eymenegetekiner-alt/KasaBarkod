@@ -5,10 +5,10 @@ package.domain = org.eymen
 source.dir = .
 source.include_exts = py,png,jpg,kv,json
 version = 1.0
-requirements = python3,kivy==2.3.0,pillow,pyzbar,libzbar,libiconv,android
+requirements = python3,kivy==2.3.0,pillow,pyzbar,libzbar,libiconv,android,openssl,certifi
 orientation = landscape
 fullscreen = 0
-android.permissions = CAMERA
+android.permissions = CAMERA,INTERNET
 android.features = android.hardware.camera
 android.api = 33
 android.minapi = 24

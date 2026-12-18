@@ -28,6 +28,8 @@ except ImportError as e:
         "pip install -r requirements.txt")
     sys.exit(1)
 
+from urun_bul import urun_bul
+
 # ----------------------------------------------------------------- ayarlar
 if getattr(sys, "frozen", False):
     KLASOR = os.path.dirname(sys.executable)
@@ -188,8 +190,8 @@ class KameraOkuyucu(threading.Thread):
             self.hata = "Kamera açılamadı."
             return
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
         cap.set(cv2.CAP_PROP_AUTOFOCUS, 1)
         hatali = 0
         while self.calisiyor:
@@ -245,6 +247,8 @@ class KasaUygulamasi:
         self.son_okunan = {}       # barkod -> zaman
         self.pencere_acik = False
         self.foto = None
+        self.araniyor = set()          # internette aranan barkodlar
+        self.bulunanlar = queue.Queue()  # (kod, sonuc)
 
         self.stil_ayarla()
         self.baslangic_ekrani()
@@ -477,6 +481,12 @@ class KasaUygulamasi:
                     except queue.Empty:
                         break
                     self.barkod_okundu(kod)
+        while True:
+            try:
+                kod, sonuc = self.bulunanlar.get_nowait()
+            except queue.Empty:
+                break
+            self.internet_sonucu(kod, sonuc)
         self.root.after(33, self.dongu)
 
     def kareyi_goster(self, kare):
@@ -513,7 +523,7 @@ class KasaUygulamasi:
             return
         urun = self.urunler.get(kod)
         if urun is None:
-            self.yeni_urun_sor(kod)
+            self.internette_ara(kod)
             return
         for k in self.sepet:
             if k["barkod"] == kod:
@@ -523,6 +533,43 @@ class KasaUygulamasi:
             self.sepet.append({"barkod": kod, "ad": urun["ad"], "fiyat": urun["fiyat"], "adet": 1})
         self.durum.config(text=f"✔ {urun['ad']}  —  {tl(urun['fiyat'])}", fg=YESIL)
         self.sepeti_ciz(secili=kod)
+
+    def internette_ara(self, kod):
+        if kod in self.araniyor:
+            return
+        self.araniyor.add(kod)
+        self.durum.config(text=f"🔎 {kod} internette aranıyor...", fg=SARI)
+
+        def ara():
+            try:
+                sonuc = urun_bul(kod)
+            except Exception:
+                sonuc = None
+            self.bulunanlar.put((kod, sonuc))
+        threading.Thread(target=ara, daemon=True).start()
+
+    def internet_sonucu(self, kod, sonuc):
+        self.araniyor.discard(kod)
+        if kod in self.urunler:          # bu arada elle kaydedildiyse
+            self.barkod_ekle(kod)
+            return
+        if sonuc and sonuc["fiyat"]:
+            self.urunler[kod] = {"ad": sonuc["ad"], "fiyat": sonuc["fiyat"]}
+            yaz_json(URUN_DOSYA, self.urunler)
+            self.barkod_ekle(kod)
+            aralik = ""
+            if sonuc["en_az"] != sonuc["en_cok"]:
+                aralik = f" (marketlerde {tl(sonuc['en_az'])} - {tl(sonuc['en_cok'])})"
+            self.durum.config(text=f"✔ İnternetten bulundu: {sonuc['ad']} — {tl(sonuc['fiyat'])}{aralik}",
+                              fg=YESIL)
+            return
+        if sonuc:
+            self.durum.config(text=f"Adı bulundu, fiyatını yazın: {sonuc['ad']}", fg=SARI)
+        else:
+            self.durum.config(text=f"{kod} internette bulunamadı, adını ve fiyatını yazın", fg=SARI)
+        if self.pencere_acik:
+            return
+        self.yeni_urun_sor(kod, sonuc["ad"] if sonuc else "")
 
     def sepeti_ciz(self, secili=None):
         self.tablo.delete(*self.tablo.get_children())
@@ -636,12 +683,18 @@ class KasaUygulamasi:
         p.configure(bg=SIYAH)
         p.geometry(boyut)
         p.transient(self.root)
+        cubuk = tk.Frame(p, bg=SIYAH)
+        cubuk.pack(side="bottom", fill="x", padx=12, pady=(0, 12))
+        self.buton(cubuk, "✖  Kapat", p.destroy, "#444444").pack(side="right")
+        p.bind("<Escape>", lambda e: p.destroy())
+        p.lift()
+        p.focus_force()
         return p
 
-    def yeni_urun_sor(self, kod):
+    def yeni_urun_sor(self, kod, onerilen_ad=""):
         self.pencere_acik = True
-        p = self.alt_pencere("Yeni ürün", "420x300")
-        p.grab_set()
+        p = self.alt_pencere("Yeni ürün", "440x360")
+        p.attributes("-topmost", True)
         tk.Label(p, text="Bu barkod kayıtlı değil", bg=SIYAH, fg=SARI,
                  font=("Segoe UI", 14, "bold")).pack(pady=(16, 2))
         tk.Label(p, text=kod, bg=SIYAH, fg=SOLUK, font=("Consolas", 12)).pack()
@@ -651,7 +704,11 @@ class KasaUygulamasi:
         tk.Label(p, text="Fiyat (TL)", bg=SIYAH, fg=YAZI, font=("Segoe UI", 11)).pack(anchor="w", padx=30, pady=(8, 0))
         fiyat = self.giris(p)
         fiyat.pack(fill="x", padx=30, ipady=4)
-        ad.focus_set()
+        if onerilen_ad:
+            ad.insert(0, onerilen_ad)
+            fiyat.focus_set()
+        else:
+            ad.focus_set()
 
         def kapat():
             self.pencere_acik = False
@@ -680,10 +737,16 @@ class KasaUygulamasi:
         self.buton(satir, "Kaydet ve Sepete Ekle", kaydet, YESIL).pack(side="left", padx=4)
         self.buton(satir, "İptal", kapat).pack(side="left", padx=4)
         p.protocol("WM_DELETE_WINDOW", kapat)
+        p.bind("<Escape>", lambda e: kapat())
+        for w in p.winfo_children():
+            if isinstance(w, tk.Frame):
+                for b in w.winfo_children():
+                    if isinstance(b, tk.Button) and "Kapat" in b.cget("text"):
+                        b.config(command=kapat)
 
     def urunler_penceresi(self):
-        p = self.alt_pencere("Ürünler", "700x520")
-        tablo = ttk.Treeview(p, columns=("barkod", "ad", "fiyat"), show="headings")
+        p = self.alt_pencere("Ürünler", "760x620")
+        tablo = ttk.Treeview(p, columns=("barkod", "ad", "fiyat"), show="headings", height=8)
         for c, t, w in (("barkod", "Barkod", 170), ("ad", "Eşya adı", 300), ("fiyat", "Fiyat", 120)):
             tablo.heading(c, text=t)
             tablo.column(c, width=w, anchor="e" if c == "fiyat" else "w")
@@ -746,8 +809,8 @@ class KasaUygulamasi:
         doldur()
 
     def indirim_penceresi(self):
-        p = self.alt_pencere("İndirim Kodları", "560x440")
-        tablo = ttk.Treeview(p, columns=("kod", "deger"), show="headings")
+        p = self.alt_pencere("İndirim Kodları", "600x560")
+        tablo = ttk.Treeview(p, columns=("kod", "deger"), show="headings", height=6)
         tablo.heading("kod", text="Kod")
         tablo.heading("deger", text="İndirim")
         tablo.column("kod", width=250)
@@ -806,9 +869,9 @@ class KasaUygulamasi:
         doldur()
 
     def gecmis_penceresi(self):
-        p = self.alt_pencere("Satış Geçmişi", "720x500")
+        p = self.alt_pencere("Satış Geçmişi", "760x580")
         satislar = oku_json(SATIS_DOSYA, [])
-        tablo = ttk.Treeview(p, columns=("tarih", "adet", "indirim", "toplam"), show="headings")
+        tablo = ttk.Treeview(p, columns=("tarih", "adet", "indirim", "toplam"), show="headings", height=8)
         for c, t, w in (("tarih", "Tarih", 200), ("adet", "Ürün sayısı", 110),
                         ("indirim", "İndirim", 150), ("toplam", "Toplam", 150)):
             tablo.heading(c, text=t)

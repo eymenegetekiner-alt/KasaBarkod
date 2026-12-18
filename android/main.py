@@ -4,6 +4,9 @@ import os
 import json
 import time
 from datetime import datetime
+import threading
+
+from urun_bul import urun_bul
 
 from kivy.app import App
 from kivy.clock import Clock
@@ -342,6 +345,7 @@ class KasaBarkodApp(App):
         self.son_okunan = {}
         self.pencere_acik = False
         self.ana = None
+        self.araniyor = set()
 
         self.sm = ScreenManager(transition=NoTransition())
         self.sm.add_widget(BaslangicEkrani(self, name="baslangic"))
@@ -414,7 +418,7 @@ class KasaBarkodApp(App):
             return
         urun = self.urunler.get(kod)
         if urun is None:
-            self.yeni_urun_sor(kod)
+            self.internette_ara(kod)
             return
         for k in self.sepet:
             if k["barkod"] == kod:
@@ -426,6 +430,43 @@ class KasaBarkodApp(App):
             self.ana.durum.text = f"Eklendi: {urun['ad']}  -  {tl(urun['fiyat'])}"
             self.ana.durum.color = YESIL
         self.sepeti_ciz()
+
+    def durum_yaz(self, metin, renk):
+        if self.ana:
+            self.ana.durum.text = metin
+            self.ana.durum.color = renk
+
+    def internette_ara(self, kod):
+        if kod in self.araniyor:
+            return
+        self.araniyor.add(kod)
+        self.durum_yaz(f"{kod} internette aranıyor...", SARI)
+
+        def ara():
+            try:
+                sonuc = urun_bul(kod)
+            except Exception:
+                sonuc = None
+            Clock.schedule_once(lambda *_: self.internet_sonucu(kod, sonuc))
+        threading.Thread(target=ara, daemon=True).start()
+
+    def internet_sonucu(self, kod, sonuc):
+        self.araniyor.discard(kod)
+        if kod in self.urunler:
+            self.barkod_ekle(kod)
+            return
+        if sonuc and sonuc["fiyat"]:
+            self.urunler[kod] = {"ad": sonuc["ad"], "fiyat": sonuc["fiyat"]}
+            self.yaz(self.urun_dosya, self.urunler)
+            self.barkod_ekle(kod)
+            self.durum_yaz(f"İnternetten bulundu: {sonuc['ad']} - {tl(sonuc['fiyat'])}", YESIL)
+            return
+        if sonuc:
+            self.durum_yaz(f"Adı bulundu, fiyatını yazın: {sonuc['ad']}", SARI)
+        else:
+            self.durum_yaz(f"{kod} internette bulunamadı, adını ve fiyatını yazın", SARI)
+        if not self.pencere_acik:
+            self.yeni_urun_sor(kod, sonuc["ad"] if sonuc else "")
 
     def adet_degistir(self, barkod, fark):
         for k in list(self.sepet):
@@ -512,7 +553,7 @@ class KasaBarkodApp(App):
         onayla("Satışı tamamla", f"Toplam: {tl(toplam)}\n\nSatış tamamlansın mı?", kaydet)
 
     # ---------------------------------------------------- pencereler
-    def yeni_urun_sor(self, kod):
+    def yeni_urun_sor(self, kod, onerilen_ad=""):
         self.pencere_acik = True
         kutu = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(10))
         kutu.add_widget(yazi("Bu barkod kayıtlı değil", 18, SARI, kalin=True, hiza="center",
@@ -520,6 +561,7 @@ class KasaBarkodApp(App):
         kutu.add_widget(yazi(kod, 14, SOLUK, hiza="center", size_hint_y=None, height=dp(24)))
         ad = giris("Eşya adı", size_hint_y=None, height=dp(50))
         fiyat = giris("Fiyat (TL)", size_hint_y=None, height=dp(50), input_type="number")
+        ad.text = onerilen_ad
         kutu.add_widget(ad)
         kutu.add_widget(fiyat)
         hata = yazi("", 14, KIRMIZI, hiza="center", size_hint_y=None, height=dp(22))
@@ -554,7 +596,7 @@ class KasaBarkodApp(App):
         satir.add_widget(buton("İptal", kapat))
         kutu.add_widget(satir)
         p.open()
-        Clock.schedule_once(lambda *_: setattr(ad, "focus", True), 0.2)
+        Clock.schedule_once(lambda *_: setattr(fiyat if onerilen_ad else ad, "focus", True), 0.2)
 
     def _liste_penceresi(self, baslik):
         kutu = BoxLayout(orientation="vertical", padding=dp(10), spacing=dp(8))
