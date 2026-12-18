@@ -28,6 +28,7 @@ except ImportError as e:
         "pip install -r requirements.txt")
     sys.exit(1)
 
+import urun_bul as _ub
 from urun_bul import urun_bul
 
 try:  # barkodun altindaki rakamlari okumak icin (Python 3.12 gerekir)
@@ -55,6 +56,14 @@ YESIL = "#22c55e"
 MAVI = "#3b82f6"
 KIRMIZI = "#ef4444"
 SARI = "#facc15"
+
+_ub.KAYIT_DOSYASI = os.path.join(KLASOR, "internet_kayit.txt")
+try:  # istege bagli konum: {"enlem": 39.92, "boylam": 32.85, "mesafe": 10}
+    with open(os.path.join(KLASOR, "ayarlar.json"), encoding="utf-8") as _f:
+        _ay = json.load(_f)
+    _ub.konum_ayarla(_ay.get("enlem", 41.0082), _ay.get("boylam", 28.9784), _ay.get("mesafe", 10))
+except Exception:
+    pass
 
 VARSAYILAN_INDIRIMLER = {
     "INDIRIM10": {"tur": "yuzde", "deger": 10},

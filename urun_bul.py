@@ -4,8 +4,22 @@
 2) Open Food Facts - sadece urun adi
 """
 import json
+import os
 import ssl
+import time
 import urllib.request
+
+KAYIT_DOSYASI = None   # kasabarkod.py ayarlar
+
+
+def _kaydet(metin):
+    if not KAYIT_DOSYASI:
+        return
+    try:
+        with open(KAYIT_DOSYASI, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%H:%M:%S ") + metin[:600] + "\n")
+    except Exception:
+        pass
 
 try:
     import certifi
@@ -19,6 +33,22 @@ MF_API = "https://api.marketfiyati.org.tr/api/v2"
 
 
 def _post(url, veri, sure=8):
+    try:
+        cevap = _post_ham(url, veri, sure)
+    except Exception as e:
+        _kaydet(f"POST {url} {json.dumps({k: v for k, v in veri.items() if k != 'depots'}, ensure_ascii=False)} -> HATA {e!r}")
+        raise
+    ozet = (f"{len(cevap)} kayit" if isinstance(cevap, list)
+            else f"{len((cevap or {}).get('content') or [])} urun, anahtarlar={list((cevap or {}).keys())[:6]}")
+    _kaydet(f"POST {url} {json.dumps({k: v for k, v in veri.items() if k != 'depots'}, ensure_ascii=False)}"
+            f" depo={len(veri.get('depots') or [])} -> {ozet}")
+    if isinstance(cevap, dict) and cevap.get("content"):
+        u = cevap["content"][0]
+        _kaydet(f"   ilk: id={u.get('id')} {u.get('brand')} {u.get('title')} fiyat_sayisi={len(u.get('productDepotInfoList') or [])}")
+    return cevap
+
+
+def _post_ham(url, veri, sure=8):
     istek = urllib.request.Request(
         url, data=json.dumps(veri).encode("utf-8"), method="POST",
         headers={"content-type": "application/json", "user-agent": _UA,
@@ -30,27 +60,72 @@ def _post(url, veri, sure=8):
 
 def _get(url, sure=8):
     istek = urllib.request.Request(url, headers={"user-agent": "KasaBarkod/1.0"})
-    with urllib.request.urlopen(istek, timeout=sure, context=_SSL) as c:
-        return json.loads(c.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(istek, timeout=sure, context=_SSL) as c:
+            v = json.loads(c.read().decode("utf-8"))
+    except Exception as e:
+        _kaydet(f"GET {url} -> HATA {e!r}")
+        raise
+    _kaydet(f"GET {url} -> status={v.get('status')} ad={(v.get('product') or {}).get('product_name')}")
+    return v
 
 
-def _marketfiyati(kod):
-    for uc, veri in (("searchByIdentity", {"identity": kod, "identityType": "id"}),
-                     ("search", {"keywords": kod})):
+# Fiyatlar konuma gore verilir. Varsayilan: Istanbul. ayarlar.json ile degistirilebilir:
+# {"enlem": 39.92, "boylam": 32.85, "mesafe": 10}
+KONUM = {"enlem": 41.0082, "boylam": 28.9784, "mesafe": 10}
+
+
+def konum_ayarla(enlem, boylam, mesafe=10):
+    KONUM.update(enlem=float(enlem), boylam=float(boylam), mesafe=int(mesafe))
+
+
+def _depolar():
+    try:
+        cevap = _post(f"{MF_API}/nearest", {"latitude": KONUM["enlem"], "longitude": KONUM["boylam"],
+                                             "distance": KONUM["mesafe"]})
+        return [d.get("id") for d in cevap if d.get("id")]
+    except Exception:
+        return []
+
+
+def _benzerlik(a, b):
+    a = set(a.lower().split())
+    b = set(b.lower().split())
+    return len(a & b) / max(1, len(a))
+
+
+def _urun_sec(icerik, kod, aranan_ad=None):
+    for u in icerik:
+        if str(u.get("id", "")).strip() == kod:
+            return u
+    if aranan_ad:
+        en_iyi = max(icerik, key=lambda u: _benzerlik(aranan_ad, f"{u.get('brand', '')} {u.get('title', '')}"),
+                     default=None)
+        if en_iyi and _benzerlik(aranan_ad, f"{en_iyi.get('brand', '')} {en_iyi.get('title', '')}") >= 0.6:
+            return en_iyi
+    return None
+
+
+def _marketfiyati(kod, aranan_ad=None):
+    depolar = _depolar()
+    ortak = {"latitude": KONUM["enlem"], "longitude": KONUM["boylam"], "distance": KONUM["mesafe"],
+             "pages": 0, "size": 24}
+    if depolar:
+        ortak["depots"] = depolar
+    denemeler = [("searchByIdentity", dict(ortak, identity=kod, identityType="id")),
+                 ("search", dict(ortak, keywords=kod))]
+    if aranan_ad:
+        denemeler.append(("search", dict(ortak, keywords=aranan_ad)))
+    for uc, veri in denemeler:
         try:
             cevap = _post(f"{MF_API}/{uc}", veri)
         except Exception:
             continue
         icerik = (cevap or {}).get("content") or []
-        # once barkodu birebir eslesen urunu sec
-        secilen = None
-        for u in icerik:
-            if str(u.get("id", "")).strip() == kod:
-                secilen = u
-                break
-        if secilen is None and uc == "searchByIdentity" and icerik:
-            secilen = icerik[0]
-        if secilen is None and len(icerik) == 1:
+        if not icerik:
+            continue
+        secilen = _urun_sec(icerik, kod, aranan_ad if uc == "search" and veri.get("keywords") == aranan_ad else None)
+        if secilen is None and uc == "searchByIdentity":
             secilen = icerik[0]
         if secilen is None:
             continue
@@ -66,7 +141,7 @@ def _marketfiyati(kod):
                     fiyatlar.append(f)
             except (TypeError, ValueError):
                 pass
-        if ad:
+        if ad and fiyatlar:
             return ad, fiyatlar
     return None
 
@@ -91,21 +166,35 @@ def _openfoodfacts(kod):
     return ad, []
 
 
+def _sonuc(ad, fiyatlar, kaynak):
+    if fiyatlar:
+        fiyatlar = sorted(fiyatlar)
+        return {"ad": ad[:80], "fiyat": round(fiyatlar[len(fiyatlar) // 2], 2), "en_az": fiyatlar[0],
+                "en_cok": fiyatlar[-1], "kaynak": kaynak}
+    return {"ad": ad[:80], "fiyat": None, "en_az": 0, "en_cok": 0, "kaynak": kaynak}
+
+
 def urun_bul(kod):
-    """{"ad": str, "fiyat": float|None, "en_az": float, "en_cok": float, "kaynak": str} veya None"""
-    for kaynak, fonk in (("marketfiyati.org.tr", _marketfiyati), ("Open Food Facts", _openfoodfacts)):
+    """{"ad", "fiyat" (veya None), "en_az", "en_cok", "kaynak"} ya da None"""
+    try:
+        mf = _marketfiyati(kod)
+    except Exception:
+        mf = None
+    if mf:
+        return _sonuc(mf[0], mf[1], "marketfiyati.org.tr")
+    try:
+        off = _openfoodfacts(kod)
+    except Exception:
+        off = None
+    if off:
+        # adi bulundu: ayni urunu adiyla market fiyatlarinda ara
         try:
-            sonuc = fonk(kod)
+            mf = _marketfiyati(kod, aranan_ad=off[0])
         except Exception:
-            sonuc = None
-        if sonuc:
-            ad, fiyatlar = sonuc
-            if fiyatlar:
-                fiyatlar.sort()
-                orta = fiyatlar[len(fiyatlar) // 2]
-                return {"ad": ad[:80], "fiyat": round(orta, 2), "en_az": fiyatlar[0],
-                        "en_cok": fiyatlar[-1], "kaynak": kaynak}
-            return {"ad": ad[:80], "fiyat": None, "en_az": 0, "en_cok": 0, "kaynak": kaynak}
+            mf = None
+        if mf:
+            return _sonuc(mf[0], mf[1], "marketfiyati.org.tr")
+        return _sonuc(off[0], [], "Open Food Facts")
     return None
 
 
