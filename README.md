@@ -1,5 +1,7 @@
 # KasaBarkod
 
+**İndir:** https://python-expert.itch.io/kasabarkod
+
 Kamerayla barkod okuyan kasa uygulaması (Windows, Python).
 
 ## Çalıştırma
