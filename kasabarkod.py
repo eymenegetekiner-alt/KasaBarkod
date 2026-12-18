@@ -955,8 +955,19 @@ class KasaUygulamasi:
                     bilgi.config(text="Bulunamadı. Adı farklı yazmayı deneyin ya da fiyatı kendiniz girin.", fg=KIRMIZI)
             bekle()
 
-        self.buton(p, "🔎 Fiyatı internette bul", internette_bul, MAVI,
-                   font=("Segoe UI", 10, "bold")).pack(pady=(10, 0))
+        def akakcede_bak():
+            import webbrowser
+            import urllib.parse
+            yazilan = ad.get().strip() or kod
+            webbrowser.open("https://www.akakce.com/arama/?q=" + urllib.parse.quote_plus(yazilan))
+            bilgi.config(text="Tarayıcıda Akakçe açıldı; fiyatı görünce buraya yazın.", fg=SOLUK)
+
+        arama_satiri = tk.Frame(p, bg=SIYAH)
+        arama_satiri.pack(pady=(10, 0))
+        self.buton(arama_satiri, "🔎 Fiyatı internette bul", internette_bul, MAVI,
+                   font=("Segoe UI", 10, "bold")).pack(side="left", padx=4)
+        self.buton(arama_satiri, "🌐 Akakçe'de bak", akakcede_bak, "#444444",
+                   font=("Segoe UI", 10, "bold")).pack(side="left", padx=4)
         bilgi.pack(pady=(4, 0))
         satir = tk.Frame(p, bg=SIYAH)
         satir.pack(pady=12)
