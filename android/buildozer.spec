@@ -5,7 +5,7 @@ package.domain = org.eymen
 source.dir = .
 source.include_exts = py,png,jpg,kv,json
 version = 1.0
-requirements = python3,kivy,pillow,pyzbar,libzbar,libiconv,android,openssl,certifi
+requirements = python3,kivy,pillow,pyzbar,libzbar,libiconv,android,openssl,certifi,charset-normalizer==2.1.1
 orientation = landscape
 fullscreen = 0
 android.permissions = CAMERA,INTERNET
