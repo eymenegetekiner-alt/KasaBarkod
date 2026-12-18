@@ -9,7 +9,6 @@ requirements = python3,kivy,pillow,pyzbar,libzbar,libiconv,android,openssl,certi
 orientation = landscape
 fullscreen = 0
 android.permissions = CAMERA,INTERNET
-android.features = android.hardware.camera
 android.api = 33
 android.minapi = 24
 android.archs = arm64-v8a
