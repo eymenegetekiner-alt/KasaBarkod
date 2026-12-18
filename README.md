@@ -1,1 +1,18 @@
 # KasaBarkod
+
+Kamerayla barkod okuyan kasa uygulaması (Windows, Python).
+
+## Çalıştırma
+`baslat.bat` dosyasına çift tıklayın. İlk açılışta gerekli kütüphaneler kurulur.
+Elle kurmak için: `pip install -r requirements.txt` ve ardından `python kasabarkod.py`
+
+## Özellikler
+- Açılışta kamera seçimi
+- Kameraya tutulan barkodu otomatik okur, ürünü sepete ekler
+- Kayıtlı olmayan barkodda eşya adı ve fiyat sorar, sonraki okutmalarda hatırlar
+- Sepet: adet artır/azalt, sil, boşalt
+- İndirim kodu (yüzde veya TL). Varsayılan kodlar: INDIRIM10, INDIRIM20, 50TL
+- Satış geçmişi ve toplam ciro
+- Kamera yoksa barkod elle ya da USB barkod okuyucuyla girilebilir
+
+Veriler uygulama klasöründe `urunler.json`, `indirimler.json` ve `satislar.json` dosyalarında tutulur.
