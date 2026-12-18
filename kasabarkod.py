@@ -406,6 +406,8 @@ class KasaUygulamasi:
         self.pencere_acik = False
         self.foto = None
         self.araniyor = set()          # internette aranan barkodlar
+        self.internet_sonuclari = {}   # barkod -> sonuc (ayni barkodu tekrar arama)
+        self.sorma_bitis = {}          # barkod -> bu zamana kadar tekrar sorma
         self.bulunanlar = queue.Queue()  # (kod, sonuc)
 
         self.stil_ayarla()
@@ -704,6 +706,11 @@ class KasaUygulamasi:
     def internette_ara(self, kod):
         if kod in self.araniyor:
             return
+        if time.time() < self.sorma_bitis.get(kod, 0):   # yakin zamanda iptal edildi
+            return
+        if kod in self.internet_sonuclari:
+            self.internet_sonucu(kod, self.internet_sonuclari[kod])
+            return
         self.araniyor.add(kod)
         self.durum.config(text=f"🔎 {kod} internette aranıyor...", fg=SARI)
 
@@ -717,6 +724,7 @@ class KasaUygulamasi:
 
     def internet_sonucu(self, kod, sonuc):
         self.araniyor.discard(kod)
+        self.internet_sonuclari[kod] = sonuc
         if kod in self.urunler:          # bu arada elle kaydedildiyse
             self.barkod_ekle(kod)
             return
@@ -886,9 +894,11 @@ class KasaUygulamasi:
         else:
             ad.focus_set()
 
-        def kapat():
+        def kapat(iptal=True):
             self.pencere_acik = False
             self.son_okunan[kod] = time.time()
+            if iptal:
+                self.sorma_bitis[kod] = time.time() + 60   # 1 dakika tekrar sorma
             p.destroy()
 
         def kaydet():
@@ -903,7 +913,7 @@ class KasaUygulamasi:
                 return
             self.urunler[kod] = {"ad": a, "fiyat": f}
             yaz_json(URUN_DOSYA, self.urunler)
-            kapat()
+            kapat(iptal=False)
             self.barkod_ekle(kod)
 
         ad.bind("<Return>", lambda e: fiyat.focus_set())
