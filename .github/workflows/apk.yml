@@ -33,13 +33,21 @@ jobs:
       - name: Buildozer kur
         run: pip install --upgrade buildozer cython setuptools
 
+      - name: Android SDK hazirla
+        run: |
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platforms;android-33" "platform-tools"
+          ls "$ANDROID_SDK_ROOT/build-tools"
+          sed -i "/^\[app\]/a android.sdk_path = $ANDROID_SDK_ROOT\nandroid.skip_update = True" android/buildozer.spec
+          head -4 android/buildozer.spec
+
       - name: Onbellek
         uses: actions/cache@v4
         with:
           path: |
             ~/.buildozer
             android/.buildozer
-          key: buildozer-v2-${{ hashFiles('android/buildozer.spec') }}
+          key: buildozer-v3-${{ hashFiles('android/buildozer.spec') }}
 
       - name: APK derle
         working-directory: android
