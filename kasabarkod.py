@@ -194,6 +194,8 @@ class KameraOkuyucu(threading.Thread):
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
         cap.set(cv2.CAP_PROP_AUTOFOCUS, 1)
         hatali = 0
+        son_kayit = 0.0
+        sayac, sayac_t, fps = 0, time.time(), 0
         while self.calisiyor:
             ok, kare = cap.read()
             if not ok or kare is None:
@@ -204,14 +206,26 @@ class KameraOkuyucu(threading.Thread):
                 time.sleep(0.03)
                 continue
             hatali = 0
+            simdi = time.time()
+            if simdi - son_kayit > 3:      # teshis icin son goruntuyu kaydet
+                son_kayit = simdi
+                try:
+                    cv2.imwrite(os.path.join(KLASOR, "kamera_son.jpg"), kare)
+                except Exception:
+                    pass
             for kod, noktalar in barkod_coz(kare):
                 for a, b in zip(noktalar, noktalar[1:] + noktalar[:1]):
                     cv2.line(kare, a, b, (94, 197, 34), 4)
                 cv2.putText(kare, kod, (noktalar[0][0], max(30, noktalar[0][1] - 12)),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.9, (94, 197, 34), 2)
                 self.kodlar.put(kod)
+            sayac += 1
+            if simdi - sayac_t >= 1:
+                fps, sayac, sayac_t = sayac, 0, simdi
             # ortada nisan cizgisi
             h, w = kare.shape[:2]
+            cv2.putText(kare, f"Tarama aktif - {fps} kare/sn  ({w}x{h})", (12, 32),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.8, (94, 197, 34), 2)
             cv2.rectangle(kare, (int(w * 0.1), int(h * 0.2)), (int(w * 0.9), int(h * 0.8)),
                           (255, 255, 255), 1)
             with self.kilit:
